@@ -16,8 +16,10 @@ import java.util.regex.Pattern;
 final class SpreadsheetValueParser {
     private static final Pattern NUMBER = Pattern.compile("[+-]?(?:0|[1-9]\\d{0,14})(?:\\.\\d{1,8})?%?");
     private static final Pattern GROUPED_NUMBER = Pattern.compile("[+-]?(?:0|[1-9]\\d{0,2}(?:,\\d{3})+)(?:\\.\\d{1,8})?%?");
-    private static final Pattern ISO_DATE = Pattern.compile("(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})");
-    private static final Pattern CHINESE_DATE = Pattern.compile("(\\d{4})年(\\d{1,2})月(\\d{1,2})日");
+    private static final Pattern SEPARATED_DATE = Pattern.compile(
+            "(?<year>\\d{4})(?<separator>[-/.])(?<month>\\d{1,2})\\k<separator>(?<day>\\d{1,2})");
+    private static final Pattern CHINESE_DATE = Pattern.compile(
+            "(?<year>\\d{4})年(?<month>\\d{1,2})月(?<day>\\d{1,2})日");
     private static final Pattern SAFE_FORMULA = Pattern.compile(
             "=(?i:(SUM|AVERAGE|MIN|MAX|COUNT|COUNTA))\\(([A-Z]{1,3}\\d+(?::[A-Z]{1,3}\\d+)?)(?:,[A-Z]{1,3}\\d+(?::[A-Z]{1,3}\\d+)?)*\\)");
     private static final Pattern SAFE_ARITHMETIC_FORMULA = Pattern.compile(
@@ -62,7 +64,11 @@ final class SpreadsheetValueParser {
             return ParsedValue.text();
         }
         try {
-            double number = new BigDecimal(numeric.replace(",", "")).doubleValue();
+            BigDecimal decimal = new BigDecimal(numeric.replace(",", ""));
+            // Excel preserves at most 15 significant decimal digits in a numeric cell.
+            // Ignore trailing zeros here, but retain any over-precision source value as text.
+            if (decimal.stripTrailingZeros().precision() > 15) return ParsedValue.text();
+            double number = decimal.doubleValue();
             if (!Double.isFinite(number)) return ParsedValue.text();
             return new ParsedValue(percent ? ValueKind.PERCENT : ValueKind.NUMBER, null,
                     percent ? number / 100d : number, null);
@@ -72,12 +78,12 @@ final class SpreadsheetValueParser {
     }
 
     private static LocalDate parseDate(String value) {
-        Matcher matcher = ISO_DATE.matcher(value);
+        Matcher matcher = SEPARATED_DATE.matcher(value);
         if (!matcher.matches()) matcher = CHINESE_DATE.matcher(value);
         if (!matcher.matches()) return null;
         try {
-            return LocalDate.of(Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2)),
-                    Integer.parseInt(matcher.group(3)));
+            return LocalDate.of(Integer.parseInt(matcher.group("year")), Integer.parseInt(matcher.group("month")),
+                    Integer.parseInt(matcher.group("day")));
         } catch (RuntimeException ignored) {
             return null;
         }

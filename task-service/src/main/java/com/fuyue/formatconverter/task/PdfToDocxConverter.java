@@ -66,7 +66,9 @@ public final class PdfToDocxConverter implements FileConverter {
                 .map(analyzer::analyze).map(paragraphs::reconstruct).toList();
         pages.forEach(page -> {
             warnings.addAll(page.warnings());
-            if (page.textBlocks().stream().anyMatch(block -> {
+            boolean alreadyWarned = page.warnings().stream()
+                    .anyMatch(warning -> warning.code() == WarningCode.UNSUPPORTED_TEXT_TRANSFORM);
+            if (!alreadyWarned && page.textBlocks().stream().anyMatch(block -> {
                 double angle = Math.abs(block.transform().rotationDegrees());
                 return angle > 0.5d && Math.abs(angle - 90d) >= 0.01d;
             })) {

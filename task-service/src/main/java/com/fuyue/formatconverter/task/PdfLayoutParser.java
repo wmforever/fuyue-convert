@@ -105,7 +105,8 @@ public final class PdfLayoutParser {
 
             if (sections != null) sections.initialize(document, limits.maxEntries());
             LayoutTextStripper stripper = new LayoutTextStripper(states, limits.maxEntries(), sections,
-                    mode == ParseMode.TEXT_EXTRACTION || mode == ParseMode.TEXT_EXTRACTION_OCR);
+                    mode == ParseMode.TEXT_EXTRACTION || mode == ParseMode.TEXT_EXTRACTION_OCR,
+                    mode.enforceWordPageLimit());
             stripper.setSortByPosition(true);
             stripper.setShouldSeparateByBeads(false);
             stripper.setSuppressDuplicateOverlappingText(true);
@@ -153,6 +154,11 @@ public final class PdfLayoutParser {
                 if (pageGraphics.imageExtractionFailed()) {
                     warnings.add(ConversionWarning.of(WarningCode.IMAGE_EXTRACTION_FAILED,
                             "PDF 第 " + state.pageNumber() + " 页有实际绘制的图片无法提取，请复核输出。",
+                            state.pageNumber()));
+                }
+                if (stripper.obliqueTextPages.get(state.pageNumber())) {
+                    warnings.add(ConversionWarning.of(WarningCode.UNSUPPORTED_TEXT_TRANSFORM,
+                            "页面含非直角旋转文字；已保留可编辑文字，但角度和位置可能与原 PDF 不一致。",
                             state.pageNumber()));
                 }
                 pages.add(new PageModel(state.pageNumber(), state.pageBox(), state.texts(), pageGraphics.lines(), pageGraphics.images(),
@@ -257,13 +263,17 @@ public final class PdfLayoutParser {
         private int artifactDepth;
         private final java.util.Set<Integer> markedIds = new java.util.HashSet<>();
         private final PdfExplicitSpaces explicitSpaces;
+        private final boolean detectObliqueText;
+        private final java.util.BitSet obliqueTextPages = new java.util.BitSet();
+        private static final double OBLIQUE_DIRECTION_THRESHOLD = Math.sin(Math.toRadians(0.5d));
 
         private LayoutTextStripper(List<PageState> pages, int maxTextObjects, PdfTextSectionOrder sections,
-                                   boolean preserveExplicitSpaces) {
+                                   boolean preserveExplicitSpaces, boolean detectObliqueText) {
             this.pages = pages;
             this.maxTextObjects = Math.max(1, maxTextObjects);
             this.sections = sections != null && sections.enabled() ? sections : null;
             this.explicitSpaces = preserveExplicitSpaces ? new PdfExplicitSpaces(maxTextObjects) : null;
+            this.detectObliqueText = detectObliqueText;
             if (this.sections != null) {
                 addOperator(new BeginMarkedContentSequence(this));
                 addOperator(new BeginMarkedContentSequenceWithProperties(this));
@@ -373,6 +383,10 @@ public final class PdfLayoutParser {
             }
             String text = nativeSpaces.value(positions);
             if (text.isEmpty()) return;
+            if (detectObliqueText && !text.isBlank() && !obliqueTextPages.get(current.pageNumber())
+                    && positions.stream().anyMatch(LayoutTextStripper::hasObliqueDirection)) {
+                obliqueTextPages.set(current.pageNumber());
+            }
 
             double unit = current.userUnit();
             double displayedDirection = normalizeDegrees(current.rotation() - key.direction());
@@ -417,6 +431,15 @@ public final class PdfLayoutParser {
             current.texts().add(new TextBlock("pdf-p" + current.pageNumber() + "-t" + textObjects,
                     current.pageNumber(), box, text, pointsToMm(baseline), style, textObjects,
                     0, 0, List.of(), rotation(displayedDirection)));
+        }
+
+        private static boolean hasObliqueDirection(TextPosition position) {
+            // getDir() quantizes the direction to quarter turns; inspect the
+            // actual baseline vector so an unsupported oblique run is not silent.
+            var matrix = position.getTextMatrix();
+            double x = Math.abs(matrix.getScaleX());
+            double y = Math.abs(matrix.getShearY());
+            return Math.min(x, y) > Math.hypot(x, y) * OBLIQUE_DIRECTION_THRESHOLD;
         }
 
         private static double normalizeDegrees(double degrees) {
