@@ -93,6 +93,9 @@ class PdfToXlsxConverterTest {
                 text(content, 290, 322, "15%");
                 text(content, 370, 322, "=B1+1");
                 text(content, 450, 322, "=WEBSERVICE(A1)");
+                text(content, 50, 272, "2024-2/29");
+                text(content, 130, 272, "2024/2-29");
+                text(content, 210, 272, "2024/2/29");
             }
             pdf.save(source.toFile());
         }
@@ -115,6 +118,14 @@ class PdfToXlsxConverterTest {
             assertEquals("B1+1", row.getCell(4).getCellFormula());
             assertEquals(CellType.STRING, row.getCell(5).getCellType());
             assertEquals("=WEBSERVICE(A1)", row.getCell(5).getStringCellValue());
+
+            var dateRow = workbook.getSheetAt(0).getRow(1);
+            assertEquals(CellType.STRING, dateRow.getCell(0).getCellType());
+            assertEquals("2024-2/29", dateRow.getCell(0).getStringCellValue());
+            assertEquals(CellType.STRING, dateRow.getCell(1).getCellType());
+            assertEquals("2024/2-29", dateRow.getCell(1).getStringCellValue());
+            assertEquals(CellType.NUMERIC, dateRow.getCell(2).getCellType());
+            assertEquals("2024-02-29", dateRow.getCell(2).getLocalDateTimeCellValue().toLocalDate().toString());
         }
     }
 

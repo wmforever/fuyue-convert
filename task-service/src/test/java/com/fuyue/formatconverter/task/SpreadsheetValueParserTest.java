@@ -18,6 +18,18 @@ class SpreadsheetValueParserTest {
     }
 
     @Test
+    void datesRequireConsistentSeparators() {
+        for (String value : new String[]{"2024-2-29", "2024/2/29", "2024.2.29", "2024年2月29日"}) {
+            SpreadsheetValueParser.ParsedValue parsed = SpreadsheetValueParser.parse(value);
+            assertEquals(SpreadsheetValueParser.ValueKind.DATE, parsed.kind(), value);
+            assertEquals("2024-02-29", parsed.date().toString(), value);
+        }
+        for (String value : new String[]{"2024-2/29", "2024/2-29", "2024.2/29", "2023-2-29"}) {
+            assertEquals(SpreadsheetValueParser.ValueKind.TEXT, SpreadsheetValueParser.parse(value).kind(), value);
+        }
+    }
+
+    @Test
     void keepsIdentifiersMultilineTextAndUnsafeFormulasLiteral() {
         for (String value : new String[]{"00123", "-00123", "12\n34", "=WEBSERVICE(A1)", "=A1+SUM(B1)"}) {
             SpreadsheetValueParser.ParsedValue parsed = SpreadsheetValueParser.parse(value);
