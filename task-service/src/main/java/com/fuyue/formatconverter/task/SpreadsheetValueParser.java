@@ -64,7 +64,11 @@ final class SpreadsheetValueParser {
             return ParsedValue.text();
         }
         try {
-            double number = new BigDecimal(numeric.replace(",", "")).doubleValue();
+            BigDecimal decimal = new BigDecimal(numeric.replace(",", ""));
+            // Excel preserves at most 15 significant decimal digits in a numeric cell.
+            // Ignore trailing zeros here, but retain any over-precision source value as text.
+            if (decimal.stripTrailingZeros().precision() > 15) return ParsedValue.text();
+            double number = decimal.doubleValue();
             if (!Double.isFinite(number)) return ParsedValue.text();
             return new ParsedValue(percent ? ValueKind.PERCENT : ValueKind.NUMBER, null,
                     percent ? number / 100d : number, null);
